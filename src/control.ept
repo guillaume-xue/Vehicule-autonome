@@ -1,9 +1,47 @@
 open Globals
 
+fun eq_color(c1, c2 : color) returns (eq : bool)
+let
+  eq = (c1.red = c2.red) and (c1.green = c2.green) and (c1.blue = c2.blue);
+tel
 
 node controller(sens : sensors; iti : itielts)
        returns (rspeed : wheels; arriving : bool)
+var last idx: int = 0;
+    iti_actuel : itielt;
+    last angle : float = 0.0;
+    last pre_bleu : bool = false;
+    passage_au_bleu : bool;
 let
-  rspeed = { left = 0.0; right = 0.0 };
-  arriving = false;
+  pre_bleu = eq_color(sens.s_road, blue);
+  passage_au_bleu = pre_bleu and not (last pre_bleu);
+  
+  angle = if not eq_color(sens.s_road, blue) then
+            (* Sur cyan ou magenta : on ajuste l'angle *)
+            if eq_color(sens.s_road, cyan) then last angle +. 0.2
+            else if eq_color(sens.s_road, magenta) then last angle -. 0.2
+            else last angle
+          else 
+            (* Sur bleu : on inverse puis on revient progressivement à 0 *)
+            if passage_au_bleu then -. last angle
+            else
+              if last angle >. 0.0 then last angle -. 0.2
+              else if last angle <. -.0.0 then last angle +. 0.2
+              else 0.0;
+  
+  idx = if eq_color(sens.s_road, green) then last idx + 1
+        else last idx;
+    
+  iti_actuel = iti[> idx <];
+  switch iti_actuel.act
+  | Go do
+      rspeed = { left = iti_actuel.param +. angle +. 350.0; right = iti_actuel.param -. angle +. 350.0};
+      arriving = false;
+  | Turn do
+      rspeed = { left = 0.0; right = 0.0 };
+      arriving = false;
+  | Stop do
+      rspeed = { left = 0.0; right = 0.0 };
+      arriving = true;
+  end
 tel
