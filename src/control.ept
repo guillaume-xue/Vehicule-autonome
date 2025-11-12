@@ -51,6 +51,7 @@ var last idx: int = 0;
     last angle_accumule : float = 0.0;
     last pre_vert : bool = false;
     passage_au_vert : bool;
+    last go_value : float = 0.0;
 let
   (* On lit l'itinéraire actuel AVANT de mettre à jour idx *)
   iti_actuel = iti[> last idx <];
@@ -66,11 +67,12 @@ let
       do
       in_go = true;
       in_turn = false;
+      go_value = iti_actuel.param;
       angle_accumule = 0.0;  (* Reset de l'angle accumulé quand on est en Go *)
       correction = pid_controller(sens);
       (* Conversion vitesse linéaire (cm/s) -> vitesse roue (deg/s) *)
       (* vitesse_roue = vitesse_lineaire * 360 / (pi * diametre) *)
-      vitesse_roue = iti_actuel.param *. 360.0 /. (pi *. cD);
+      vitesse_roue = (iti_actuel.param) *. 360.0 /. (pi *. cD);
       (* Utilities.bound(correction, vitesse_roue *. 0.50) *)
         rspeed = { left = vitesse_roue +. correction; 
                   right = vitesse_roue -. correction};
@@ -85,9 +87,9 @@ let
         in_turn = true;
         
       (* Rotation anti-horaire *)
-      vitesse_rotation = 100.0;
-      rspeed = if iti_actuel.param <. 0.0 then { left = vitesse_rotation; right = -. vitesse_rotation }
-                else { left = -. vitesse_rotation; right = vitesse_rotation };
+      vitesse_rotation = last go_value  *. 360.0 /. (pi *. cD);
+      rspeed = if iti_actuel.param <. 0.0 then { left = vitesse_rotation; right = 0.0 }
+                else { left = 0.0; right = vitesse_rotation };
 
       (* delta_angle (deg) = (vR_deg - vL_deg) * (cD / (2 * cB)) * timestep *)
       angle_effectue = (rspeed.right -. rspeed.left) *. (cD /. (2.0 *. cB)) *. timestep;
