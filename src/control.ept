@@ -41,26 +41,21 @@ let
   idx = if eq_color(sens.s_road, green) then last idx + 1 else last idx;
   cur_iti = iti.[idx] default { act = Stop; param = 0.0 };
 
-  automaton
+  (* automaton
     state Preparing
-      do 
-        rspeed = idlew; 
-        arriving = false;
-      until true then Running
+      do rspeed = idlew;
+      until true then 
     state Running
-      do 
-        rspeed = speed_controller(sens.s_road, cur_iti.param); 
-        arriving = false;
+      do  rspeed = speed_controller(sens.s_road, cur_iti.param);
       until eq_color(sens.s_road, green) then Stopped
-    state Stopped
-      do 
-        rspeed = idlew; 
-        arriving = false;
-      until cur_iti.act = Stop then Arrived
     state Arrived
-      do 
-        rspeed = idlew; 
-        arriving = true;
-      until not arriving then Arrived
-  end
+      do rspeed = idlew;
+      until not arriving then 
+    state Stopped
+      do rspeed = idlew;
+      until true then
+  end *)
+
+  rspeed = if cur_iti.act = Stop then idlew else speed_controller(sens.s_road, cur_iti.param);
+  arriving = if eq_color(sens.s_road, green) then true else false
 tel
