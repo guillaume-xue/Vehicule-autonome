@@ -1,0 +1,10 @@
+*.epo
+*.epci
+*.log
+*.mls
+
+*.o
+*.c
+*.h
+
+scontest
