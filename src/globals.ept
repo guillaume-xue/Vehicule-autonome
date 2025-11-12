@@ -88,11 +88,18 @@ const gray : color = { red = 128; green = 128; blue = 128 }
 
 const magenta : color = { red = 255; green = 0; blue = 255 }
 
-const cB : float = 6.0
+const cB : float = 6.0      (* moyeux sont distants de B cm *)
 
-const cD : float = 5.5
+const cD : float = 5.5      (* roues arrieres de diametre D cm *)
 
-const cDELTA : float = 0.0
+const cDELTA : float = 0.0  (* capteur dispose a une distance delta cm *)
+
+(* gain PID tuning *)
+const cKp : float = 21.0     (* gain proportionnelle *)
+
+const cKi : float = 8.5     (* gain intégrale *)
+
+const cKd : float = 3.2     (* gain dérivée *)
 
 const cMAXWHEEL : float = 500.0
 
@@ -235,4 +242,13 @@ let
   w5 = Debug.d_string(w4, "; s_sonar = ");
   w6 = Debug.d_int(w5, s.s_sonar);
   w7 = Debug.d_string(w6, " }\n");
+tel
+
+(* debug float helper *)
+fun dbg_float(msg : string; x : float) returns (w2 : Debug.world)
+var w0, w1 : Debug.world;
+let
+  w0 = Debug.d_string(Debug.d_init(), msg);
+  w1 = Debug.d_float(w0, x);
+  w2 = Debug.d_string(w1, "\n");
 tel

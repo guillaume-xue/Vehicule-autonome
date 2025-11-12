@@ -5,12 +5,57 @@ let
   eq = (c1.red = c2.red) and (c1.green = c2.green) and (c1.blue = c2.blue);
 tel
 
+fun minf(a, b : float) returns (m : float)
+let
+  m = if a <=. b then a else b;
+tel
+
+node pid_controller(c : color) returns (control : float)
+var error, integral, derivative : float;
+let
+  error = if eq_color(c, cyan) then -.1.0 
+          else if eq_color(c, magenta) then 1.0 
+          else 0.0;
+  integral = 0.0 fby (integral +. error *. timestep);
+  derivative = (error -. (0.0 fby error)) /. timestep;
+  control = cKp *. error +. cKi *. integral +. cKd *. derivative
+tel
+
+node speed_controller(c : color; param : float) returns (rspeed : wheels)
+var v, omega_c, vR, vL : float;
+let
+  v = cMAXSPEED *. param;
+  omega_c = pid_controller(c);
+
+  vR = minf (v +. (cB /. 2.0) *. omega_c, cMAXWHEEL);
+  vL = minf (v -. (cB /. 2.0) *. omega_c, cMAXWHEEL);
+
+  rspeed = { left = vL; right = vR }
+tel
+
 node controller(sens : sensors; iti : itielts)
        returns (rspeed : wheels; arriving : bool)
 var last idx: int = 0; cur_iti : itielt;
 let
+  (* Passage a iti suivant si la couleur de la route est verte *)
   idx = if eq_color(sens.s_road, green) then last idx + 1 else last idx;
   cur_iti = iti.[idx] default { act = Stop; param = 0.0 };
-  rspeed = if cur_iti.act = Stop then { left = 0.0; right = 0.0 } else { left = cMAXSPEED *. cur_iti.param; right = cMAXSPEED *. cur_iti.param};
+
+  (* automaton
+    state Preparing
+      do rspeed = idlew;
+      until true then 
+    state Running
+      do  rspeed = speed_controller(sens.s_road, cur_iti.param);
+      until eq_color(sens.s_road, green) then Stopped
+    state Arrived
+      do rspeed = idlew;
+      until not arriving then 
+    state Stopped
+      do rspeed = idlew;
+      until true then
+  end *)
+
+  rspeed = if cur_iti.act = Stop then idlew else speed_controller(sens.s_road, cur_iti.param);
   arriving = if eq_color(sens.s_road, green) then true else false
 tel
