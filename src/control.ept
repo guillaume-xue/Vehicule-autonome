@@ -34,7 +34,7 @@ tel
 
 node red_light_controller(c : color; c2 : color) returns (is_red : bool)
 let
-  is_red = not eq_color(c, red) or (eq_color(c, red) and eq_color(c2, green));
+  is_red = eq_color(c2, green) or eq_color(c2, gray);
 tel
 
 node speed_controller(s : sensors; param : float) returns (rspeed : wheels)
@@ -79,8 +79,6 @@ let
         in_turn = false;
         go_value = iti_actuel.param;
         angle_accumule = 0.0;  (* Reset de l'angle accumulé quand on est en Go *)
-        () = dbg_color("Controller Go - Road color: ", sens.s_road);
-        () = dbg_color("Controller Go - Front color: ", sens.s_front);
         rspeed = speed_controller(sens, iti_actuel.param); 
         arriving = false;
       unless iti_actuel.act = Stop then Stop | iti_actuel.act = Turn then Turn
