@@ -1,13 +1,16 @@
 open Globals
+open Utilities
+
+(* gain PID tuning *)
+const cKp : float = 21.0    (* gain proportionnelle *)
+
+const cKi : float = 8.5     (* gain intégrale *)
+
+const cKd : float = 3.2     (* gain dérivée *)
 
 fun eq_color(c1, c2 : color) returns (eq : bool)
 let
   eq = (c1.red = c2.red) and (c1.green = c2.green) and (c1.blue = c2.blue);
-tel
-
-fun minf(a, b : float) returns (m : float)
-let
-  m = if a <=. b then a else b;
 tel
 
 node pid_controller(c : color) returns (control : float)
@@ -27,8 +30,8 @@ let
   v = cMAXSPEED *. param;
   omega_c = pid_controller(c);
 
-  vR = minf (v +. (cB /. 2.0) *. omega_c, cMAXWHEEL);
-  vL = minf (v -. (cB /. 2.0) *. omega_c, cMAXWHEEL);
+  vR = min_float(v +. (cB /. 2.0) *. omega_c, cMAXWHEEL);
+  vL = min_float(v -. (cB /. 2.0) *. omega_c, cMAXWHEEL);
 
   rspeed = { left = vL; right = vR }
 tel
@@ -56,7 +59,7 @@ let
       do 
         rspeed = idlew; 
         arriving = false;
-      until cur_iti.act = Stop then Arrived
+      until idx = itinum then Arrived
     state Arrived
       do 
         rspeed = idlew; 
