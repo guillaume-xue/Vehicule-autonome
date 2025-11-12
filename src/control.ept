@@ -15,8 +15,8 @@ tel
 
 fun moving_left_right(c : color) returns (dir : float)
 let
-  dir = if eq_color(c, cyan) then 2.0
-        else if eq_color(c, magenta) then -.2.0
+  dir = if eq_color(c, cyan) then 4.0
+        else if eq_color(c, magenta) then -.4.0
         else if eq_color(c, blue) then 0.0
         else if c.green > 0 and c.green < 255 then 1.0
         else if c.red > 0 and c.red < 255 then -.1.0
@@ -32,14 +32,19 @@ let
   control = cKp *. error +. cKi *. integral +. cKd *. derivative
 tel
 
-node speed_controller(c : color; param : float) returns (rspeed : wheels)
+node red_light_controller(c : color; c2 : color) returns (is_red : bool)
+let
+  is_red = not eq_color(c, red) or (eq_color(c, red) and eq_color(c2, green));
+tel
+
+node speed_controller(s : sensors; param : float) returns (rspeed : wheels)
 var v, omega_c, vR, vL : float;
 let
   v = param /. 24.0 *. cMAXWHEEL;
-  omega_c = pid_controller(c);
+  omega_c = pid_controller(s.s_road);
   
-  vR = v -. omega_c;
-  vL = v +. omega_c;
+  vR = if red_light_controller(s.s_road, s.s_front) then v -. omega_c else 0.0;
+  vL = if red_light_controller(s.s_road, s.s_front) then v +. omega_c else 0.0;
 
   rspeed = { left = vL; right = vR }
 tel
@@ -74,8 +79,9 @@ let
         in_turn = false;
         go_value = iti_actuel.param;
         angle_accumule = 0.0;  (* Reset de l'angle accumulé quand on est en Go *)
-
-        rspeed = speed_controller(sens.s_road, iti_actuel.param); 
+        () = dbg_color("Controller Go - Road color: ", sens.s_road);
+        () = dbg_color("Controller Go - Front color: ", sens.s_front);
+        rspeed = speed_controller(sens, iti_actuel.param); 
         arriving = false;
       unless iti_actuel.act = Stop then Stop | iti_actuel.act = Turn then Turn
     state Turn
