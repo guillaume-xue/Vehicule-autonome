@@ -6,7 +6,7 @@ const cKp : float = 1.8     (* gain proportionnelle *)
 
 const cKi : float = 0.9     (* gain intégrale *)
 
-const cKd : float = 0.4     (* gain dérivée *)
+const cKd : float = 0.45     (* gain dérivée *)
 
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
@@ -14,8 +14,8 @@ let
   error = if compare_colors(c, cyan) >. 0.78 then -. 1.0
           else if compare_colors(c, magenta) >. 0.78 then 1.0
           else 0.0;
-  integral = 0.0 fby (integral +. error *. timestep);
-  derivative = (error -. (0.0 fby error)) /. timestep;
+  integral = integrator(error, timestep, 0.0);
+  derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative
 tel
 
@@ -53,35 +53,42 @@ let
     else angle_accumule >=. target_angle;
 tel
 
+node front_color_controller(c : color) returns (stop : bool)
+let
+  stop = compare_colors(c, red) = 1.0 or compare_colors(c, amber) = 1.0;
+tel
+
 node controller(sens : sensors; iti : itielts)
        returns (rspeed : wheels; arriving : bool)
-var last idx : int = 0; cur_iti : itielt; 
+var last idx : int = 0; cur_iti : itielt; last end_act : bool = false; last road_green : bool = false;
 let
   cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
-
+  () = dbg_action("Current action: ", cur_iti.act);
   automaton
     state Running
       do 
         rspeed = speed_controller(sens.s_road, cur_iti.param); 
         arriving = false;
-        end_turn = false;
-        idx = if compare_colors(sens.s_road, green) = 1.0 
+        end_act = false;
+        road_green = compare_colors(sens.s_road, green) = 1.0;
+        idx = if road_green and not (last road_green)
               then last idx + 1 
               else last idx;
-      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
+      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop or compare_colors(sens.s_road, red) = 1.0 then Stopped
     state Turning
       do 
-        (rspeed, end_turn) = turn_controller(cur_iti.param);
+        (rspeed, end_act) = turn_controller(cur_iti.param);
         arriving = false;
-        idx = if (last end_turn) 
+        idx = if (last end_act) 
               then last idx + 1 
               else last idx;
-      until (last end_turn) then Running
+      until (last end_act) then Running
     state Stopped
       do 
         rspeed = idlew; 
-        arriving = true;
-        end_turn = false;
+        arriving = cur_iti.act = Stop;
+        end_act = false;
         idx = last idx;
+      unless not front_color_controller(sens.s_front) then Running
   end
 tel
