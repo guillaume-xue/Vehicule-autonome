@@ -1,79 +1,72 @@
 open Globals
 open Utilities
+open Trace
+open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 15.0    (* gain proportionnelle *)
+const cKp : float = 1.12    (* gain proportionnelle *)
 
-const cKi : float = 3.0     (* gain intégrale *)
+const cKi : float = 0.9     (* gain intégrale *)
 
-const cKd : float = 10.0     (* gain dérivée *)
-
-fun eq_color(c1, c2 : color) returns (eq : bool)
-let
-  eq = (c1.red = c2.red) and (c1.green = c2.green) and (c1.blue = c2.blue);
-tel
-
-fun moving_left_right(c : color) returns (dir : float)
-let
-  dir = if eq_color(c, cyan) then 4.0
-        else if eq_color(c, magenta) then -.4.0
-        else if eq_color(c, blue) then 0.0
-        else if c.green > 0 and c.green < 255 then 1.0
-        else if c.red > 0 and c.red < 255 then -.1.0
-        else 0.0;
-tel
+const cKd : float = 0.35    (* gain dérivée *)
 
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
-  error = moving_left_right(c);
-  integral = 0.0 fby (integral +. error *. timestep);
-  derivative = (error -. (0.0 fby error)) /. timestep;
-  control = cKp *. error +. cKi *. integral +. cKd *. derivative
+  error = if float(c.blue) <> 0.0 then float(c.red - c.green) /. float(c.blue) 
+          else 0.0;
+  integral = if float(c.blue) <> 0.0 then 0.0
+             else integrator(error, timestep, 0.0);
+  derivative = derivative(error, timestep);
+  control = cKp *. error +. cKi *. integral +. cKd *. derivative;
 tel
 
-node red_light_controller(c : color; c2 : color) returns (is_red : bool)
+node speed_controller(c : color; param : float) returns (rspeed : wheels)
+var pid, vR_lin, vL_lin, vR_lim, vL_lim, wR, wL : float;
 let
-  is_red = eq_color(c2, green) or eq_color(c2, gray);
+  pid = pid_controller(c);
+
+  vR_lin = param +. (cB /. 2.0) *. pid;
+  vL_lin = param -. (cB /. 2.0) *. pid;
+
+  vR_lim = bound(vR_lin, cMAXSPEED);
+  vL_lim = bound(vL_lin, cMAXSPEED);
+
+  wR = (vR_lim *. 360.0) /. (pi *. cD);
+  wL = (vL_lim *. 360.0) /. (pi *. cD);
+
+  rspeed = { left  = bound(wL, cMAXWHEEL -. 0.01);
+             right = bound(wR, cMAXWHEEL) -. 0.01};
 tel
 
-node speed_controller(s : sensors; param : float) returns (rspeed : wheels)
-var v, omega_c, vR, vL : float;
+node turn_controller(target_angle : float)
+       returns (rspeed : wheels; arrived : bool)
+var vitesse_rotation, angle_effectue: float; last angle_accumule : float = 0.0;
 let
-  v = param /. 24.0 *. cMAXWHEEL;
-  omega_c = pid_controller(s.s_road);
-  
-  vR = if red_light_controller(s.s_road, s.s_front) then v -. omega_c else 0.0;
-  vL = if red_light_controller(s.s_road, s.s_front) then v +. omega_c else 0.0;
+  vitesse_rotation = cMAXSPEED  *. 360.0 /. (pi *. cD);
+  rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
+            else { left = 0.0; right = vitesse_rotation };
 
-  rspeed = { left = vL; right = vR }
+  angle_effectue = (rspeed.right -. rspeed.left) *. (cD /. (2.0 *. cB)) *. timestep;
+  angle_accumule = last angle_accumule +. angle_effectue;
+
+  arrived = 
+    if target_angle <. 0.0 then angle_accumule <=. target_angle
+    else angle_accumule >=. target_angle;
+tel
+
+node front_color_controller(c : color) returns (stop : bool)
+let
+  stop = compare_colors(c, red) = 1.0 or compare_colors(c, amber) = 1.0;
 tel
 
 node controller(sens : sensors; iti : itielts)
        returns (rspeed : wheels; arriving : bool)
-var last idx: int = 0; 
-    iti_actuel : itielt;
-    in_go, in_turn : bool;
-    last angle_accumule : float = 0.0;
-    last pre_vert : bool = false;
-    passage_au_vert : bool;
-    last go_value : float = 0.0;
-let 
-  iti_actuel = iti.[0 fby idx] default { act = Stop; param = 0.0 };
-  
-  pre_vert = eq_color(sens.s_road, green);
-  passage_au_vert = pre_vert and not (last pre_vert);
-
+var last idx : int = 0; cur_iti : itielt; last end_act : bool = false; last road_green : bool = false;
+let
+  cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
   automaton
-    state Preparing
-      do 
-        in_go = false;
-        in_turn = false;
-        angle_accumule = 0.0;
-        rspeed = idlew; 
-        arriving = false;
-      unless true then Go
-    state Go
+    state Running
       do 
         in_go = true;
         in_turn = false;
@@ -81,37 +74,26 @@ let
         angle_accumule = 0.0;  (* Reset de l'angle accumulé quand on est en Go *)
         rspeed = speed_controller(sens, iti_actuel.param); 
         arriving = false;
-      unless iti_actuel.act = Stop then Stop | iti_actuel.act = Turn then Turn
-    state Turn
-      var vitesse_rotation : float;
-          angle_effectue : float;
-      do
-        in_go = false;
-        in_turn = true;
-        
-        (* Rotation anti-horaire *)
-        vitesse_rotation = last go_value /. 24.0 *. cMAXWHEEL;
-        rspeed = if iti_actuel.param <. 0.0 then { left = vitesse_rotation; right = 0.0 }
-                  else { left = 0.0; right = vitesse_rotation };
-
-        (* delta_angle (deg) = (vR_deg - vL_deg) * (cD / (2 * cB)) * timestep *)
-        angle_effectue = (rspeed.right -. rspeed.left) *. (cD /. (2.0 *. cB)) *. timestep;
-        angle_accumule = last angle_accumule +. angle_effectue;
-
+        end_act = false;
+        road_green = compare_colors(sens.s_road, green) = 1.0;
+        idx = if road_green and not (last road_green)
+              then last idx + 1 
+              else last idx;
+      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop or compare_colors(sens.s_road, red) = 1.0 then Stopped
+    state Turning
+      do 
+        (rspeed, end_act) = turn_controller(cur_iti.param);
         arriving = false;
-
-      unless iti_actuel.act = Go then Go | iti_actuel.act = Stop then Stop
-    state Stop
-      do
-        in_go = false;
-        in_turn = false;
-        angle_accumule = 0.0;
-        rspeed = idlew;
-        arriving = true;
-  end;
-
-  idx = if in_go and eq_color(sens.s_road, green) and passage_au_vert then last idx + 1
-        else if in_turn and (Utilities.abs(angle_accumule) >=. Utilities.abs(iti_actuel.param)) then last idx + 1
-        else last idx;
-
+        idx = if (last end_act) 
+              then last idx + 1 
+              else last idx;
+      until (last end_act) then Running
+    state Stopped
+      do 
+        rspeed = idlew; 
+        arriving = cur_iti.act = Stop;
+        end_act = false;
+        idx = last idx;
+      unless not front_color_controller(sens.s_front) then Running
+  end
 tel
