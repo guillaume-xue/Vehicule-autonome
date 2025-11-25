@@ -18,7 +18,7 @@ tel
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
-  error = if float(c.blue) <> 0.0 then float(c.red - c.green) /. float(c.blue) 
+  error = if float(c.blue) <> 0.0 then float(c.red - c.green) 
           else 0.0;
   integral = if float(c.blue) <> 0.0 then 0.0
              else integrator(error, timestep, 0.0);
