@@ -10,6 +10,11 @@ const cKi : float = 0.9     (* gain intégrale *)
 
 const cKd : float = 0.35    (* gain dérivée *)
 
+fun speed_calc(param : float) returns (speed : float)
+let
+  speed = param /. ((pi *. cD) /. 360.0);
+tel
+
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
@@ -22,28 +27,32 @@ let
 tel
 
 node speed_controller(c : color; param : float) returns (rspeed : wheels)
-var pid, vR_lin, vL_lin, vR_lim, vL_lim, wR, wL : float;
+var pid, vR_lin, vL_lin, vR_lim, vL_lim, wR, wL, correction : float;
 let
-  pid = pid_controller(c);
+  pid = (cB /. 2.0) *. pid_controller(c);
+  
+  (* Cas extreme où pid > param, empecher le débordement et les valeurs négatives *)
+  correction = bound(pid, param /. 2.0);
 
-  vR_lin = param +. (cB /. 2.0) *. pid;
-  vL_lin = param -. (cB /. 2.0) *. pid;
+  vR_lin = param +. correction;
+  vL_lin = param -. correction;
 
   vR_lim = bound(vR_lin, cMAXSPEED);
   vL_lim = bound(vL_lin, cMAXSPEED);
 
-  wR = (vR_lim *. 360.0) /. (pi *. cD);
-  wL = (vL_lim *. 360.0) /. (pi *. cD);
+  wR = speed_calc(vR_lim);
+  wL = speed_calc(vL_lim);
 
-  rspeed = { left  = bound(wL, cMAXWHEEL -. 0.01);
-             right = bound(wR, cMAXWHEEL) -. 0.01};
+  rspeed = { left  = bound(wL, cMAXWHEEL);
+             right = bound(wR, cMAXWHEEL)};
 tel
 
-node turn_controller(target_angle : float)
-       returns (rspeed : wheels; arrived : bool)
-var vitesse_rotation, angle_effectue: float; last angle_accumule : float = 0.0;
+node turn_controller(target_angle : float; go_value : float) returns (rspeed : wheels; arrived : bool)
+var vitesse_rotation, angle_effectue: float; 
+    last angle_accumule : float = 0.0;
 let
-  vitesse_rotation = 10.0 *. 360.0 /. (pi *. cD);
+  vitesse_rotation = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
+                      else speed_calc(go_value *. 2.0);
   rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
             else { left = 0.0; right = vitesse_rotation };
 
@@ -53,43 +62,55 @@ let
   arrived = abs(angle_accumule) >=. abs(target_angle);
 tel
 
-node front_color_controller(c : color) returns (stop : bool)
-let
-  stop = compare_colors(c, red) = 1.0 or compare_colors(c, amber) = 1.0;
+node red_light_controller(c_road : color; c_front : color) returns (stop : bool)
+var road_red, lt_red : bool;
+let 
+  lt_red = decode_color(c_front) = Red or decode_color(c_front) = Amber;
+  road_red = compare_colors(c_road, red) = 1.0;
+  stop = (road_red and lt_red) ;
 tel
 
-node controller(sens : sensors; iti : itielts)
-       returns (rspeed : wheels; arriving : bool)
-var last idx : int = 0; cur_iti : itielt; last road_green : bool = false;
+node controller(sens : sensors; iti : itielts) returns (rspeed : wheels; arriving : bool)
+var last idx : int = 0; 
+    cur_iti : itielt; 
+    last road_green : bool = false;
+    last end_rota : bool = false;
+    last go_value : float = 0.0;
 let
   cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
+  road_green = compare_colors(sens.s_road, green) = 1.0;
+
   automaton
     state Running
-      var road_red : bool; lt_red : bool;
-      do 
-        lt_red = front_color_controller(sens.s_front);
-        road_red = compare_colors(sens.s_road, red) = 1.0;
-        rspeed = if road_red and not lt_red then idlew 
+      do
+        go_value = cur_iti.param;
+        rspeed = if red_light_controller(sens.s_road, sens.s_front) then idlew 
         else speed_controller(sens.s_road, cur_iti.param);
         arriving = false;
-        road_green = compare_colors(sens.s_road, green) = 1.0;
-        idx = if road_green and not (last road_green)
-              then last idx + 1 
-              else last idx;
       unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
     state Turning
-      var end_act : bool;
+      var next_iti : itielt;
       do 
-        (rspeed, end_act) = turn_controller(cur_iti.param);
+        next_iti = iti.[last idx + 1] default { act = Stop; param = 0.0 };
+        (* Ajout d'une condition pour prendre la vitesse la plus lente entre actuel et après turn *)
+        (rspeed, end_rota) = if next_iti.act = Go then turn_controller(cur_iti.param, min_float(go_value, next_iti.param))
+                              else turn_controller(cur_iti.param, go_value);
         arriving = false;
-        idx = if end_act 
-              then last idx + 1 
-              else last idx;
-      unless cur_iti.act = Go then Running
+      unless cur_iti.act = Go then Running | cur_iti.act = Stop then Stopped
     state Stopped
       do 
         rspeed = idlew; 
-        arriving = cur_iti.act = Stop;
-        idx = last idx;
-  end
+        arriving = true;
+  end;
+
+  idx = if cur_iti.act = Go and compare_colors(sens.s_road, green) = 1.0 and (road_green and not (last road_green)) then last idx + 1
+        else if cur_iti.act = Turn and end_rota then last idx + 1
+        else last idx;
+
 tel
+
+(* map 03 bugé avec une vitesse trop élevé sur le dernier go
+  map 05 bugé vitesse trop élevé et feu rouge pas detecté et direction incorrect ??
+  map 06 vitesse et direction
+  map 07 vitesse et direction 
+  map 08 vitesse et direction *)
