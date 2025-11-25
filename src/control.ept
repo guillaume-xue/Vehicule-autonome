@@ -43,16 +43,14 @@ node turn_controller(target_angle : float)
        returns (rspeed : wheels; arrived : bool)
 var vitesse_rotation, angle_effectue: float; last angle_accumule : float = 0.0;
 let
-  vitesse_rotation = cMAXSPEED  *. 360.0 /. (pi *. cD);
+  vitesse_rotation = 10.0 *. 360.0 /. (pi *. cD);
   rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
             else { left = 0.0; right = vitesse_rotation };
 
   angle_effectue = (rspeed.right -. rspeed.left) *. (cD /. (2.0 *. cB)) *. timestep;
   angle_accumule = last angle_accumule +. angle_effectue;
 
-  arrived = 
-    if target_angle <. 0.0 then angle_accumule <=. target_angle
-    else angle_accumule >=. target_angle;
+  arrived = abs(angle_accumule) >=. abs(target_angle);
 tel
 
 node front_color_controller(c : color) returns (stop : bool)
@@ -62,38 +60,36 @@ tel
 
 node controller(sens : sensors; iti : itielts)
        returns (rspeed : wheels; arriving : bool)
-var last idx : int = 0; cur_iti : itielt; last end_act : bool = false; last road_green : bool = false;
+var last idx : int = 0; cur_iti : itielt; last road_green : bool = false;
 let
   cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
   automaton
     state Running
+      var road_red : bool; lt_red : bool;
       do 
-        in_go = true;
-        in_turn = false;
-        go_value = iti_actuel.param;
-        angle_accumule = 0.0;  (* Reset de l'angle accumulé quand on est en Go *)
-        rspeed = speed_controller(sens, iti_actuel.param); 
+        lt_red = front_color_controller(sens.s_front);
+        road_red = compare_colors(sens.s_road, red) = 1.0;
+        rspeed = if road_red and not lt_red then idlew 
+        else speed_controller(sens.s_road, cur_iti.param);
         arriving = false;
-        end_act = false;
         road_green = compare_colors(sens.s_road, green) = 1.0;
         idx = if road_green and not (last road_green)
               then last idx + 1 
               else last idx;
-      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop or compare_colors(sens.s_road, red) = 1.0 then Stopped
+      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
     state Turning
+      var end_act : bool;
       do 
         (rspeed, end_act) = turn_controller(cur_iti.param);
         arriving = false;
-        idx = if (last end_act) 
+        idx = if end_act 
               then last idx + 1 
               else last idx;
-      until (last end_act) then Running
+      unless cur_iti.act = Go then Running
     state Stopped
       do 
         rspeed = idlew; 
         arriving = cur_iti.act = Stop;
-        end_act = false;
         idx = last idx;
-      unless not front_color_controller(sens.s_front) then Running
   end
 tel
