@@ -48,7 +48,7 @@ let
 tel
 
 node turn_controller(target_angle : float; go_value : float) returns (rspeed : wheels; arrived : bool)
-var vitesse_rotation, angle_effectue: float; 
+var vitesse_rotation, angle_effectue, vR_lin, vL_lin: float; 
     last angle_accumule : float = 0.0;
 let
   vitesse_rotation = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
@@ -56,9 +56,12 @@ let
   rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
             else { left = 0.0; right = vitesse_rotation };
 
-  angle_effectue = (rspeed.right -. rspeed.left) *. (cD /. (2.0 *. cB)) *. timestep;
-  angle_accumule = last angle_accumule +. angle_effectue;
+  vR_lin = rspeed.right *. ((pi *. cD) /. 360.0);
+  vL_lin = rspeed.left *. ((pi *. cD) /. 360.0);
 
+  angle_effectue = (vR_lin -. vL_lin) *. 180.0 /. (pi *. cB) *. timestep;
+  
+  angle_accumule = last angle_accumule +. angle_effectue;
   arrived = abs(angle_accumule) >=. abs(target_angle);
 tel
 
