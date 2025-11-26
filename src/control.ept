@@ -4,11 +4,11 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 1.12    (* gain proportionnelle *)
+const cKp : float = 0.6    (* gain proportionnelle *)
 
-const cKi : float = 0.9     (* gain intégrale *)
+const cKi : float = 0.4     (* gain intégrale *)
 
-const cKd : float = 0.35    (* gain dérivée *)
+const cKd : float = 0.125    (* gain dérivée *)
 
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -18,9 +18,9 @@ tel
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
-  error = if float(c.blue) <> 0.0 then float(c.red - c.green) 
+  error = if c.blue = 255 and (c.red <> 0 or c.green <> 0) then float(c.red - c.green) 
           else 0.0;
-  integral = if float(c.blue) <> 0.0 then 0.0
+  integral = if c.blue = 255 and c.red = 0 and c.green = 0 then 0.0
              else integrator(error, timestep, 0.0);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
@@ -29,10 +29,11 @@ tel
 node speed_controller(c : color; param : float) returns (rspeed : wheels)
 var pid, vR_lin, vL_lin, vR_lim, vL_lim, wR, wL, correction : float;
 let
-  pid = (cB /. 2.0) *. pid_controller(c);
+  pid = if c.blue = 0 and (c.red = 255 or c.green = 255) then 0.0
+          else (cB /. 2.0) *. pid_controller(c);
   
   (* Cas extreme où pid > param, empecher le débordement et les valeurs négatives *)
-  correction = bound(pid, param /. 2.0);
+  correction = bound(pid, param);
 
   vR_lin = param +. correction;
   vL_lin = param -. correction;
