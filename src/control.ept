@@ -4,7 +4,7 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 0.5s    (* gain proportionnelle *)
+const cKp : float = 0.5    (* gain proportionnelle *)
 
 const cKi : float = 0.3     (* gain intégrale *)
 
