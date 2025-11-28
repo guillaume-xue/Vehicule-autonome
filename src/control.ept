@@ -4,11 +4,11 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 0.5    (* gain proportionnelle *)
+const cKp : float = 0.05    (* gain proportionnelle *)
 
-const cKi : float = 0.3     (* gain intégrale *)
+const cKi : float = 0.03     (* gain intégrale *)
 
-const cKd : float = 0.6    (* gain dérivée *)
+const cKd : float = 0.01    (* gain dérivée *)
 
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -24,6 +24,9 @@ let
              else integrator(error, timestep, 0.0);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
+  () = Debug.dbg_float("Error: ", error);
+  () = Debug.dbg_float("Integral: ", integral);
+  () = Debug.dbg_float("Derivative: ", derivative);
   () = Debug.dbg_float("PID Control: ", control);
 tel
 
