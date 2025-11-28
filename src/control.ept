@@ -4,11 +4,11 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 0.6    (* gain proportionnelle *)
+const cKp : float = 0.5s    (* gain proportionnelle *)
 
-const cKi : float = 0.4     (* gain intégrale *)
+const cKi : float = 0.3     (* gain intégrale *)
 
-const cKd : float = 0.125    (* gain dérivée *)
+const cKd : float = 0.6    (* gain dérivée *)
 
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -24,36 +24,50 @@ let
              else integrator(error, timestep, 0.0);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
+  () = Debug.dbg_float("PID Control: ", control);
 tel
 
 node speed_controller(c : color; param : float) returns (rspeed : wheels)
-var pid, vR_lin, vL_lin, vR_lim, vL_lim, wR, wL, correction : float;
+var pid, vR_lin, vL_lin, wR, wL, correction : float;
+    pos_neg : bool;
 let
   pid = if c.blue = 0 and (c.red = 255 or c.green = 255) then 0.0
           else (cB /. 2.0) *. pid_controller(c);
   
-  (* Cas extreme où pid > param, empecher le débordement et les valeurs négatives *)
   correction = bound(pid, param);
 
-  vR_lin = param +. correction;
-  vL_lin = param -. correction;
+  pos_neg = correction >=. 0.0;
 
-  vR_lim = bound(vR_lin, cMAXSPEED);
-  vL_lim = bound(vL_lin, cMAXSPEED);
-
-  wR = speed_calc(vR_lim);
-  wL = speed_calc(vL_lim);
+  vR_lin = if pos_neg then min_float(param +. correction, (param *. 2.0)) else max_float(param +. correction, 0.0);
+  vL_lin = if pos_neg then max_float(param -. correction, 0.0) else min_float(param -. correction, (param *. 2.0));
+  (* Arrondi float inférieur *)
+  wR = speed_calc(vR_lin -. 0.000001);
+  wL = speed_calc(vL_lin -. 0.000001);
 
   rspeed = { left  = bound(wL, cMAXWHEEL);
              right = bound(wR, cMAXWHEEL)};
 tel
 
 node turn_controller(target_angle : float; go_value : float) returns (rspeed : wheels; arrived : bool)
-var vitesse_rotation, angle_effectue, vR_lin, vL_lin: float; 
+var vitesse_rotation, angle_effectue, vR_lin, vL_lin, vitesse_max, angle_restant, ratio: float; 
     last angle_accumule : float = 0.0;
 let
-  vitesse_rotation = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
-                      else speed_calc(go_value *. 2.0);
+  (* Calculer l'angle restant à parcourir *)
+  angle_restant = abs(target_angle) -. abs(last angle_accumule);
+  
+  (* Ralentir progressivement quand on approche de la cible *)
+  (* ratio = 1.0 quand loin, diminue vers 0.2 quand proche *)
+  ratio = if angle_restant >. 20.0 then 1.0
+          else if angle_restant >. 5.0 then 0.6
+          else if angle_restant >. 2.0 then 0.3
+          else 0.2;
+  
+  vitesse_max = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
+                else speed_calc(go_value *. 2.0);
+  
+  (* Appliquer le ratio pour adoucir *)
+  vitesse_rotation = vitesse_max *. ratio;
+  
   rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
             else { left = 0.0; right = vitesse_rotation };
 
@@ -113,8 +127,7 @@ let
 
 tel
 
-(* map 03 bugé avec une vitesse trop élevé sur le dernier go
-  map 05 bugé vitesse trop élevé et feu rouge pas detecté et direction incorrect ??
-  map 06 vitesse et direction
-  map 07 vitesse et direction 
-  map 08 vitesse et direction *)
+(* map 03 bugé avec une vitesse trop élevé sur le dernier go alors que la route est limité à 20
+  map 05 bugé vitesse trop élevé et feu rouge pas detecté car trop rapide (à un pixel d'écart en y) et direction incorrect ??, parcours incohérant, meme en essayant à la main
+  map 08 25 sur une route limité à 20, direction incorrecte véhicule detecté par un autre troncon lors d'une intersection
+  map  9 direction incorrecte entre sur une intersection de deux route alors qu'on est bien aligné*)
