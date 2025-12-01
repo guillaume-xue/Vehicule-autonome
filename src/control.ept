@@ -4,11 +4,11 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 0.05    (* gain proportionnelle *)
+const cKp : float = 1.12    (* gain proportionnelle *)
 
-const cKi : float = 0.03     (* gain intégrale *)
+const cKi : float = 0.90     (* gain intégrale *)
 
-const cKd : float = 0.01    (* gain dérivée *)
+const cKd : float = 0.35    (* gain dérivée *)
 
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -18,23 +18,19 @@ tel
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
-  error = if c.blue = 255 and (c.red <> 0 or c.green <> 0) then float(c.red - c.green) 
+  error = if c.blue = 255 and (c.red <> 0 or c.green <> 0) then float(c.red - c.green) /. float(c.blue)
           else 0.0;
   integral = if c.blue = 255 and c.red = 0 and c.green = 0 then 0.0
              else integrator(error, timestep, 0.0);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
-  () = Debug.dbg_float("Error: ", error);
-  () = Debug.dbg_float("Integral: ", integral);
-  () = Debug.dbg_float("Derivative: ", derivative);
-  () = Debug.dbg_float("PID Control: ", control);
 tel
 
 node speed_controller(c : color; param : float) returns (rspeed : wheels)
 var pid, vR_lin, vL_lin, wR, wL, correction : float;
     pos_neg : bool;
 let
-  pid = if c.blue = 0 and (c.red = 255 or c.green = 255) then 0.0
+  pid = if c.blue = 0 and (decode_color(c) = Red or decode_color(c) = Green) then 0.0
           else (cB /. 2.0) *. pid_controller(c);
   
   correction = bound(pid, param);
