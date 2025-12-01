@@ -87,6 +87,11 @@ let
   stop = (road_red and lt_red) ;
 tel
 
+fun obstacle_controller(s_sonar : int) returns (stop : bool)
+let
+  stop = s_sonar < 60;
+tel
+
 node controller(sens : sensors; iti : itielts) returns (rspeed : wheels; arriving : bool)
 var last idx : int = 0; 
     cur_iti : itielt; 
@@ -101,7 +106,7 @@ let
     state Running
       do
         go_value = cur_iti.param;
-        rspeed = if red_light_controller(sens.s_road, sens.s_front) then idlew 
+        rspeed = if red_light_controller(sens.s_road, sens.s_front) or obstacle_controller(sens.s_sonar) then idlew 
         else speed_controller(sens.s_road, cur_iti.param);
         arriving = false;
       unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
