@@ -4,11 +4,11 @@ open Trace
 open Mathext
 
 (* gain PID tuning *)
-const cKp : float = 1.12    (* gain proportionnelle *)
+const cKp : float = 1.12    (* gain proportionnelle 2.0*)
 
-const cKi : float = 0.90     (* gain intégrale *)
+const cKi : float = 0.9     (* gain intégrale 0.05*)
 
-const cKd : float = 0.35    (* gain dérivée *)
+const cKd : float = 0.3    (* gain dérivée 0.2*)
 
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -18,7 +18,7 @@ tel
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
-  error = if c.blue = 255 and (c.red <> 0 or c.green <> 0) then float(c.red - c.green) /. float(c.blue)
+  error = if c.blue = 255 then float(c.red - c.green) /. float(c.blue)
           else 0.0;
   integral = if c.blue = 255 and c.red = 0 and c.green = 0 then 0.0
              else integrator(error, timestep, 0.0);
@@ -30,15 +30,15 @@ node speed_controller(c : color; param : float) returns (rspeed : wheels)
 var pid, vR_lin, vL_lin, wR, wL, correction : float;
     pos_neg : bool;
 let
-  pid = if c.blue = 0 and (decode_color(c) = Red or decode_color(c) = Green) then 0.0
-          else (cB /. 2.0) *. pid_controller(c);
+  pid = if c.blue = 0 and (c.red = 255 or c.green = 255) then 0.0
+        else (cB /. 2.0) *. pid_controller(c);
   
   correction = bound(pid, param);
 
   pos_neg = correction >=. 0.0;
 
-  vR_lin = if pos_neg then min_float(param +. correction, (param *. 2.0)) else max_float(param +. correction, 0.0);
-  vL_lin = if pos_neg then max_float(param -. correction, 0.0) else min_float(param -. correction, (param *. 2.0));
+  vR_lin = param +. pid;
+  vL_lin = param -. pid;
   (* Arrondi float inférieur *)
   wR = speed_calc(vR_lin -. 0.000001);
   wL = speed_calc(vL_lin -. 0.000001);
@@ -125,13 +125,13 @@ let
         arriving = true;
   end;
 
-  idx = if cur_iti.act = Go and compare_colors(sens.s_road, green) = 1.0 and (road_green and not (last road_green)) then last idx + 1
+  idx = if cur_iti.act = Go and compare_colors(sens.s_road, green) = 1.0 and (road_green and not (last road_green)) then last idx + 1        
         else if cur_iti.act = Turn and end_rota then last idx + 1
         else last idx;
-
+               
 tel
 
 (* map 03 bugé avec une vitesse trop élevé sur le dernier go alors que la route est limité à 20
-  map 05 bugé vitesse trop élevé et feu rouge pas detecté car trop rapide (à un pixel d'écart en y) et direction incorrect ??, parcours incohérant, meme en essayant à la main
+  map 05 bugé vitesse trop élevé et feu rouge pas detecté mtn sur celui de la ligne droite après màj du prof et direction incorrect ??, parcours incohérant, meme en essayant à la main
   map 08 25 sur une route limité à 20, direction incorrecte véhicule detecté par un autre troncon lors d'une intersection
   map  9 direction incorrecte entre sur une intersection de deux route alors qu'on est bien aligné*)
