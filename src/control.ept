@@ -131,7 +131,5 @@ let
                
 tel
 
-(* map 03 bugé avec une vitesse trop élevé sur le dernier go alors que la route est limité à 20
-  map 05 bugé vitesse trop élevé et feu rouge pas detecté mtn sur celui de la ligne droite après màj du prof et direction incorrect ??, parcours incohérant, meme en essayant à la main
-  map 08 25 sur une route limité à 20, direction incorrecte véhicule detecté par un autre troncon lors d'une intersection
-  map  9 direction incorrecte entre sur une intersection de deux route alors qu'on est bien aligné*)
+(*map 05 bugé vitesse trop 
+  map 08 25 sur une route limité à 20*)
