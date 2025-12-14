@@ -3,18 +3,20 @@ open Utilities
 open Trace
 open Mathext
 
-(* gain PID tuning *)
-const cKp : float = 1.12    (* gain proportionnelle 2.0*)
+(* Paramètres de réglage PID *)
+const cKp : float = 1.12    (* Gain proportionnel *)
+const cKi : float = 0.9     (* Gain intégral *)
+const cKd : float = 0.3     (* Gain dérivé *)
 
-const cKi : float = 0.9     (* gain intégrale 0.05*)
-
-const cKd : float = 0.3    (* gain dérivée 0.2*)
-
+(* Calcul de la vitesse *)
 fun speed_calc(param : float) returns (speed : float)
 let
   speed = param /. ((pi *. cD) /. 360.0);
 tel
 
+(* Contrôleur PID pour le suivi de ligne
+   Calcule la correction nécessaire basée sur l'écart détecté par le capteur
+   de couleur. L'erreur est dérivée du ratio rouge/vert sur fond bleu. *)
 node pid_controller(c : color) returns (control : float)
 var error, integral, derivative : float;
 let
@@ -26,20 +28,23 @@ let
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
 tel
 
-node speed_controller(c : color; param : float) returns (rspeed : wheels)
+(* Contrôleur de vitesse avec correction PID
+   Applique une correction différentielle aux roues pour suivre la ligne.
+   Désactive le PID si sur checkpoint/feu tricolore ou en attente de réacquisition de la ligne. *)
+node speed_controller(c : color; param : float; wait_for_blue : bool) returns (rspeed : wheels)
 var pid, vR_lin, vL_lin, wR, wL, correction : float;
-    pos_neg : bool;
+    on_blue, off_road : bool;
 let
-  pid = if c.blue = 0 and (c.red = 255 or c.green = 255) then 0.0
+  on_blue = c.blue = 255;
+  off_road = c.blue = 0 and (c.red = 255 or c.green = 255);
+  
+  pid = if off_road or (wait_for_blue and not on_blue) then 0.0
         else (cB /. 2.0) *. pid_controller(c);
   
   correction = bound(pid, param);
 
-  pos_neg = correction >=. 0.0;
-
   vR_lin = param +. pid;
   vL_lin = param -. pid;
-  (* Arrondi float inférieur *)
   wR = speed_calc(vR_lin -. 0.000001);
   wL = speed_calc(vL_lin -. 0.000001);
 
@@ -47,15 +52,15 @@ let
              right = bound(wR, cMAXWHEEL)};
 tel
 
+(* Contrôleur de rotation sur place
+   Effectue une rotation avec décélération progressive en approche de l'angle cible. *)
 node turn_controller(target_angle : float; go_value : float) returns (rspeed : wheels; arrived : bool)
 var vitesse_rotation, angle_effectue, vR_lin, vL_lin, vitesse_max, angle_restant, ratio: float; 
     last angle_accumule : float = 0.0;
 let
-  (* Calculer l'angle restant à parcourir *)
   angle_restant = abs(target_angle) -. abs(last angle_accumule);
   
-  (* Ralentir progressivement quand on approche de la cible *)
-  (* ratio = 1.0 quand loin, diminue vers 0.2 quand proche *)
+  (* Décélération progressive par paliers en fonction de l'angle restant *)
   ratio = if angle_restant >. 20.0 then 1.0
           else if angle_restant >. 5.0 then 0.6
           else if angle_restant >. 2.0 then 0.3
@@ -64,72 +69,89 @@ let
   vitesse_max = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
                 else speed_calc(go_value *. 2.0);
   
-  (* Appliquer le ratio pour adoucir *)
   vitesse_rotation = vitesse_max *. ratio;
   
+  (* Rotation sur place : une roue tourne, l'autre est arrêtée *)
   rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
             else { left = 0.0; right = vitesse_rotation };
 
+  (* Calcul de l'angle effectué pendant ce lapse de temps *)
   vR_lin = rspeed.right *. ((pi *. cD) /. 360.0);
   vL_lin = rspeed.left *. ((pi *. cD) /. 360.0);
-
   angle_effectue = (vR_lin -. vL_lin) *. 180.0 /. (pi *. cB) *. timestep;
   
   angle_accumule = last angle_accumule +. angle_effectue;
   arrived = abs(angle_accumule) >=. abs(target_angle);
 tel
 
+(* Contrôleur de feu rouge
+   Détermine si le véhicule doit s'arrêter au feu.
+   Arrêt uniquement si la route est rouge et le feu est rouge/orange. *)
 node red_light_controller(c_road : color; c_front : color) returns (stop : bool)
 var road_red, lt_red : bool;
 let 
   lt_red = decode_color(c_front) = Red or decode_color(c_front) = Amber;
   road_red = compare_colors(c_road, red) = 1.0;
-  stop = (road_red and lt_red) ;
+  stop = road_red and lt_red;
 tel
 
+(* Contrôleur d'obstacle : arrêt si distance < 60 unités *)
 fun obstacle_controller(s_sonar : int) returns (stop : bool)
 let
   stop = s_sonar < 60;
 tel
 
+(* Contrôleur principal du véhicule
+   Automate gérant l'exécution de l'itinéraire :
+   - Running : suivi de ligne avec contrôle de vitesse
+   - Turning : rotation sur place
+   - Stopped : arrêt final
+   
+   L'avancement dans l'itinéraire se fait :
+   - Pour Go : détection d'un waypoint (transition rouge->vert)
+   - Pour Turn : fin de rotation (angle cible atteint) *)
 node controller(sens : sensors; iti : itielts) returns (rspeed : wheels; arriving : bool)
 var last idx : int = 0; 
     cur_iti : itielt; 
     last road_green : bool = false;
     last end_rota : bool = false;
     last go_value : float = 0.0;
+    last wait_for_blue : bool = false;
+    on_blue, is_green : bool;
 let
   cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
-  road_green = compare_colors(sens.s_road, green) = 1.0;
+  on_blue = sens.s_road.blue = 255;
+  is_green = compare_colors(sens.s_road, green) = 1.0;
+  road_green = is_green;
 
   automaton
     state Running
       do
         go_value = cur_iti.param;
+        wait_for_blue = if on_blue then false else last wait_for_blue;
         rspeed = if red_light_controller(sens.s_road, sens.s_front) or obstacle_controller(sens.s_sonar) then idlew 
-        else speed_controller(sens.s_road, cur_iti.param);
+        else speed_controller(sens.s_road, cur_iti.param, wait_for_blue);
         arriving = false;
       unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
+    
     state Turning
       var next_iti : itielt;
       do 
         next_iti = iti.[last idx + 1] default { act = Stop; param = 0.0 };
-        (* Ajout d'une condition pour prendre la vitesse la plus lente entre actuel et après turn *)
+        wait_for_blue = true;
         (rspeed, end_rota) = if next_iti.act = Go then turn_controller(cur_iti.param, min_float(go_value, next_iti.param))
                               else turn_controller(cur_iti.param, go_value);
         arriving = false;
       unless cur_iti.act = Go then Running | cur_iti.act = Stop then Stopped
+    
     state Stopped
       do 
         rspeed = idlew; 
         arriving = true;
   end;
 
-  idx = if cur_iti.act = Go and compare_colors(sens.s_road, green) = 1.0 and (road_green and not (last road_green)) then last idx + 1        
+  (* Avancement dans l'itinéraire *)
+  idx = if cur_iti.act = Go and is_green and (road_green and not (last road_green)) then last idx + 1
         else if cur_iti.act = Turn and end_rota then last idx + 1
         else last idx;
-               
 tel
-
-(*map 05 bugé vitesse trop 
-  map 08 25 sur une route limité à 20*)
