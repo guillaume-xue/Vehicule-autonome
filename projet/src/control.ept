@@ -5,9 +5,9 @@ open Mathext
 
 (* Paramètres de réglage PID *)
 const cKp : float = 1.12    (* Gain proportionnel *)
-const cKi : float = 0.9     (* Gain intégral *)
+const cKi : float = 0.5     (* Gain intégral *)
 const cKd : float = 0.3     (* Gain dérivé *)
-
+const cooldown : int = 60   (* cycles de stabilisation après rotation *)
 (* Calcul de la vitesse *)
 fun speed_calc(param : float) returns (speed : float)
 let
@@ -31,14 +31,14 @@ tel
 (* Contrôleur de vitesse avec correction PID
    Applique une correction différentielle aux roues pour suivre la ligne.
    Désactive le PID si sur checkpoint/feu tricolore ou en attente de réacquisition de la ligne. *)
-node speed_controller(c : color; param : float; wait_for_blue : bool) returns (rspeed : wheels)
+node speed_controller(c : color; param : float; in_cooldown : bool) returns (rspeed : wheels)
 var pid, vR_lin, vL_lin, wR, wL, correction : float;
-    on_blue, off_road : bool;
+    off_road : bool;
 let
-  on_blue = c.blue = 255;
   off_road = c.blue = 0 and (c.red = 255 or c.green = 255);
   
-  pid = if off_road or (wait_for_blue and not on_blue) then 0.0
+  (* PID désactivé si : hors route, pas de bleu, ou en période de stabilisation post-rotation *)
+  pid = if off_road or in_cooldown then 0.0
         else (cB /. 2.0) *. pid_controller(c);
   
   correction = bound(pid, param);
@@ -59,7 +59,6 @@ var vitesse_rotation, angle_effectue, vR_lin, vL_lin, vitesse_max, angle_restant
     last angle_accumule : float = 0.0;
 let
   angle_restant = abs(target_angle) -. abs(last angle_accumule);
-  
   (* Décélération progressive par paliers en fonction de l'angle restant *)
   ratio = if angle_restant >. 20.0 then 1.0
           else if angle_restant >. 5.0 then 0.6
@@ -101,6 +100,19 @@ let
   stop = s_sonar < 60;
 tel
 
+(* Gestionnaire de période de stabilisation post-rotation
+   Désactive le PID pendant N cycles après une rotation pour éviter
+   les corrections brutales dues au changement de route. *)
+node post_turn_stabilizer(just_turned : bool) returns (in_cooldown : bool)
+var last cooldown_counter : int = 0;
+let
+  cooldown_counter = if just_turned then cooldown
+                     else if last cooldown_counter > 0 then last cooldown_counter - 1
+                     else 0;
+  
+  in_cooldown = cooldown_counter > 0;
+tel
+
 (* Contrôleur principal du véhicule
    Automate gérant l'exécution de l'itinéraire :
    - Running : suivi de ligne avec contrôle de vitesse
@@ -116,21 +128,25 @@ var last idx : int = 0;
     last road_green : bool = false;
     last end_rota : bool = false;
     last go_value : float = 0.0;
-    last wait_for_blue : bool = false;
-    on_blue, is_green : bool;
+    on_blue, is_green, just_turned, in_cooldown : bool;
 let
   cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
   on_blue = sens.s_road.blue = 255;
   is_green = compare_colors(sens.s_road, green) = 1.0;
   road_green = is_green;
+  
+  (* Détection du passage Turning → Running (fin de rotation) *)
+  just_turned = end_rota and not (last end_rota);
+  
+  (* Gestion de la période de stabilisation après rotation *)
+  in_cooldown = post_turn_stabilizer(just_turned);
 
   automaton
     state Running
       do
         go_value = cur_iti.param;
-        wait_for_blue = if on_blue then false else last wait_for_blue;
         rspeed = if red_light_controller(sens.s_road, sens.s_front) or obstacle_controller(sens.s_sonar) then idlew 
-        else speed_controller(sens.s_road, cur_iti.param, wait_for_blue);
+                 else speed_controller(sens.s_road, cur_iti.param, in_cooldown);
         arriving = false;
       unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
     
@@ -138,9 +154,7 @@ let
       var next_iti : itielt;
       do 
         next_iti = iti.[last idx + 1] default { act = Stop; param = 0.0 };
-        wait_for_blue = true;
-        (rspeed, end_rota) = if next_iti.act = Go then turn_controller(cur_iti.param, min_float(go_value, next_iti.param))
-                              else turn_controller(cur_iti.param, go_value);
+        (rspeed, end_rota) = turn_controller(cur_iti.param, min_float(go_value, next_iti.param));
         arriving = false;
       unless cur_iti.act = Go then Running | cur_iti.act = Stop then Stopped
     
