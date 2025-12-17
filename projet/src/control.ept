@@ -77,7 +77,7 @@ let
   (* Calcul de l'angle effectué pendant ce lapse de temps *)
   vR_lin = rspeed.right *. ((pi *. cD) /. 360.0);
   vL_lin = rspeed.left *. ((pi *. cD) /. 360.0);
-  angle_effectue = (vR_lin -. vL_lin) *. 180.0 /. (pi *. cB) *. timestep;
+  angle_effectue = (vR_lin -. vL_lin) *. (180.0 /. (pi *. cB)) *. timestep;
   
   angle_accumule = last angle_accumule +. angle_effectue;
   arrived = abs(angle_accumule) >=. abs(target_angle);
