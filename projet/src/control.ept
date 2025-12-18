@@ -22,26 +22,32 @@ var error, integral, derivative : float;
 let
   error = if c.blue = 255 then float(c.red - c.green) /. float(c.blue)
           else 0.0;
-  integral = if c.blue = 255 and c.red = 0 and c.green = 0 then 0.0
+  integral = if compare_colors(c, blue) = 1.0 then 0.0
              else integrator(error, timestep, 0.0);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
+tel
+
+(* Calcul de la vitesse de correction PID *)
+node pid_speed(c : color) returns (speed : float)
+let
+  speed = (cB /. 2.0) *. pid_controller(c);
 tel
 
 (* Contrôleur de vitesse avec correction PID
    Applique une correction différentielle aux roues pour suivre la ligne.
    Désactive le PID si sur checkpoint/feu tricolore ou en attente de réacquisition de la ligne. *)
 node speed_controller(c : color; param : float; in_cooldown : bool) returns (rspeed : wheels)
-var pid, vR_lin, vL_lin, wR, wL, correction : float;
-    off_road : bool;
+var pid, vR_lin, vL_lin, wR, wL : float;
+    off_road : bool; use_pid : bool;
 let
   off_road = c.blue = 0 and (c.red = 255 or c.green = 255);
   
   (* PID désactivé si : hors route, pas de bleu, ou en période de stabilisation post-rotation *)
-  pid = if off_road or in_cooldown then 0.0
-        else (cB /. 2.0) *. pid_controller(c);
-  
-  correction = bound(pid, param);
+  use_pid = off_road or in_cooldown ;
+  pid = merge use_pid 
+        (0.0) 
+        ((pid_speed(c)) when false(use_pid));
 
   vR_lin = param +. pid;
   vL_lin = param -. pid;
