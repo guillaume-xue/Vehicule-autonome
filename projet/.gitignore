@@ -7,4 +7,9 @@
 *.c
 *.h
 
+*.aux
+*.out
+
+.gitignore
+
 scontest

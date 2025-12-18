@@ -1,0 +1,77 @@
+\documentclass[10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage[margin=1in]{geometry}
+
+\begin{document}
+
+\centering
+
+\textbf{\Large Rapport de Projet : Véhicule Autonome (Heptagon)} \\
+\vspace*{0.5cm}
+Rédigé par : Guillaume Xue (22101031) \& David Yu (22110478) \\
+
+\flushleft
+
+\section{Introduction}
+Ce projet a pour but de concevoir un contrôleur de véhicule simulé dans une ville en langage Heptagon.
+L'objectif est de suivre un itinéraire donné (iti : itielts) sur une ligne, et de manière contrôlée effectuer des virages, 
+respecter les règles de sécurité (feux tricolores, obstacles) et ne pas faire de sortie de route.
+
+\section{Architecture Générale}
+Le nœud principal \textbf{contrôleur}, est un automate avec trois états : \\
+\begin{itemize}
+    \item \textbf{Running :} Suivi de ligne, gestion de la vitesse, détection des obstacles et feux tricolores.
+    \item \textbf{Turning :} Gestion des virages à gauche et à droite.
+    \item \textbf{Stop :} Fin du parcours.
+\end{itemize}
+
+Chaque état est implémenté dans un sous-nœud. \\
+
+\section{PID}
+Pour que la voiture reste sur la ligne, nous avons implémenté un contrôleur PID dans le nœud \textbf{pid\_controller} avec les caractéristiques suivantes : \\
+\begin{itemize}
+    \item L'erreur est calculée par le contraste colorimétrique : (rouge-vert)/bleu. \\
+    \item L'intégrale est calculée avec le nœud \textbf{integrator\_en} (utilities.ept), car quand la voiture reste sur la ligne bleue, l'intégrale n'a pas besoin d'être calculée. \\
+    \item Le dérivé est calculé avec le nœud \textbf{derivative}(utilities.ept). \\
+    \item Le choix des coefficients Kp, Ki et Kd a été déterminé après un certain nombre de tests manuellement. \\
+\end{itemize}
+
+\section{Gestion de la Vitesse}
+La vitesse de la voiture est contrôlée dans le nœud \textbf{speed\_controller}.
+Le calcul de la vitesse de la voiture est effectué de la manière suivante : \\
+Dans un premier temps, on veut déterminer si on veut ou pas effectuer de correction de trajectoire en fonction de la condition suivante : \\
+Si on est sur la ligne et le cooldown (après une rotation) n'est pas actif, on ne fait pas de correction.
+Sinon, on effectue une correction de la vitesse des roues gauche et droite en fonction de la sortie du PID. \\
+On calcule donc les vitesses des roues gauche et droite de la manière suivante : \\
+\begin{equation}
+    left = param - pid
+\end{equation}
+\begin{equation}
+    right = param + pid
+\end{equation}
+Où \textbf{param} est la vitesse demandée, et \textbf{pid} est la sortie du contrôleur PID.
+Par la suite, il y a des ajustements de la vitesse en fonction de la taille des roues, puis on limite la vitesse.
+
+\section{Gestion des Rotations}
+La gestion des rotations est effectuée dans le nœud \textbf{turn\_controller}, en argument on a l'angle souhaité et la vitesse de rotation déterminée en fonction du minimum entre la vitesse précédente et la vitesse suivante.
+On a un système de décélération de rotation en fonction de l'angle restant à tourner.
+Pour déterminer la fin de la rotation, on accumule l'angle tourné à chaque pas de temps, et on compare avec l'angle souhaité et on prend aussi en compte la taille des roues.
+
+\section{Gestion des Obstacles et Feux Tricolores}
+La gestion des obstacles est effectuée dans le nœud \textbf{obstacle\_controller}.
+On détecte les obstacles en fonction de la distance mesurée par le capteur avant.
+Si la distance est inférieure à un seuil, on arrête la voiture en mettant la vitesse à 0.
+Pour la gestion des feux tricolores on a le nœud \textbf{traffic\_light\_controller}.
+On détecte la couleur du feu avec le capteur avant et, en fonction, on détermine si on s'arrête ou non.
+Si le feu est rouge ou orange, on arrête la voiture en mettant la vitesse à 0.
+Si le feu est vert, on continue la route normalement.
+
+\section{Problèmes Rencontrés}
+Sur la carte \textbf{05.map}, aux intersections de carrefours, nous avons des dépassements de vitesse dus au fait que notre voiture à courte période de temps est allée sur une autre voie si il n'est pas aux centre de la route(même d'un pixel).
+Sur le reste des cartes, le contrôleur fonctionne correctement.
+
+\section{Conclusion}
+Le contrôleur réalisé parvient à suivre un itinéraire en respectant les règles de sécurité de base. Cependant, des améliorations peuvent être apportées, comme l'amélioration du PID (calculer les coefficients de manière automatique) et la gestion des intersections.
+
+\end{document}
