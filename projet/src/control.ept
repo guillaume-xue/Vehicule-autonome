@@ -18,12 +18,12 @@ tel
    Calcule la correction nécessaire basée sur l'écart détecté par le capteur
    de couleur. L'erreur est dérivée du ratio rouge/vert sur fond bleu. *)
 node pid_controller(c : color) returns (control : float)
-var error, integral, derivative : float;
+var error, integral, derivative : float; en : bool;
 let
   error = if c.blue = 255 then float(c.red - c.green) /. float(c.blue)
           else 0.0;
-  integral = if compare_colors(c, blue) = 1.0 then 0.0
-             else integrator(error, timestep, 0.0);
+  en = compare_colors(c, blue) = 1.0;
+  integral = integrator_en(error, timestep, 0.0, en);
   derivative = derivative(error, timestep);
   control = cKp *. error +. cKi *. integral +. cKd *. derivative;
 tel
