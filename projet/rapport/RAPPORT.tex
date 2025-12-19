@@ -22,7 +22,7 @@ respecter les règles de sécurité (feux tricolores, obstacles) et ne pas faire
 Le nœud principal \textbf{contrôleur}, est un automate avec trois états : \\
 \begin{itemize}
     \item \textbf{Running :} Suivi de ligne, gestion de la vitesse, détection des obstacles et feux tricolores.
-    \item \textbf{Turning :} Gestion des virages à gauche et à droite.
+    \item \textbf{Turning :} Gestion des rotations à gauche et à droite.
     \item \textbf{Stop :} Fin du parcours.
 \end{itemize}
 
@@ -69,16 +69,17 @@ avant de recommencer à calculer le PID. Le calcul de la vitesse de la voiture e
 
 
 \section{Gestion des Rotations}
-La gestion des rotations est effectuée dans le nœud \textbf{turn\_controller}, en argument on a l'angle 
+La gestion des rotations est effectuée dans le nœud \textbf{turn\_controller}, en argument nous avons l'angle 
 souhaité et la vitesse de rotation déterminée en fonction du minimum entre la vitesse précédente et la vitesse suivante.
-On a un système de décélération de rotation en fonction de l'angle restant à tourner.
-Pour déterminer la fin de la rotation, on accumule l'angle tourné en fonction de la taille des roues à chaque pas de temps, et on compare avec l'angle souhaité.
+nous avons un système de décélération de rotation en fonction de l'angle restant à tourner.
+Pour déterminer la fin de la rotation, on accumule l'angle tourné en fonction de la taille des roues à chaque cycle, et on compare avec l'angle souhaité.
+Pour garantir que la voiture avance en ligne droite après la rotation, nous avons un système de cooldown(valeur arbitraire) pour 50 cycle.
 
 \section{Gestion des Obstacles et Feux Tricolores}
 La gestion des obstacles est effectuée dans le nœud \textbf{obstacle\_controller}.
 On détecte les obstacles en fonction de la distance mesurée par le capteur avant.
 Si la distance est inférieure à un seuil, on arrête la voiture. \\
-Pour la gestion des feux tricolores on a le nœud \textbf{traffic\_light\_controller}.
+Pour la gestion des feux tricolores nous avons le nœud \textbf{traffic\_light\_controller}.
 On détecte la couleur du feu avec le capteur avant pour déterminer son état : \\
 \begin{itemize}
     \item Si le feu est rouge ou orange, on arrête la voiture.
@@ -87,10 +88,25 @@ On détecte la couleur du feu avec le capteur avant pour déterminer son état :
 En combinant ces deux nœuds, on peut déterminer si la voiture doit s'arrêter ou continuer sa route.
 
 \section{Problèmes Rencontrés}
-Sur la carte \textbf{05.map}, aux intersections de carrefours, nous avons des dépassements de vitesse dus au fait que notre voiture à courte période de temps est allée sur une autre voie si elle n'est pas au centre de la route (même d'un pixel).
+Sur la carte \textbf{05.map} : \\
+\begin{itemize}
+    \item Aux intersections de carrefours, nous avons des dépassements de vitesse dus au fait que, bien
+    que la voiture soit sur la bonne trajectoire, il y a des légers décalages de ±1 pixel ($\approx$ 0.9 en float) 
+    sur la position x et y, ce qui le met sur la voie adjacente.
+    Pour pallier ce problème, nous avons 3 solutions envisagées :
+    \begin{itemize}
+        \item Rétrécir la largeur des routes bleues, pour corriger l'erreur plus tôt.
+        \item Agrandir la marge du calcul qui vérifie si la voiture est sur une autre route.
+        \item Trouver un PID le plus efficace dans le cas de tronçons plus étroits.
+    \end{itemize}
+    \item Un second problème est la détection du checkpoint au bout de l'arc de cercle gauche, dans le cas d'un PID trop performant,
+    la voiture n'arrive pas à détecter le checkpoint car elle est trop proche du bord de la route. \\
+    Nous avons réduit la précision du PID pour qu'il soit le plus possible sur le bord lors du virage.
+    Une autre solution possible est d'ajouter un autre checkpoint aux coordonnées "5 50 148", ce qui rend la rotation plus naturelle et cohérente.
+\end{itemize}
 Sur le reste des cartes, le contrôleur fonctionne correctement.
 
 \section{Conclusion}
-Le contrôleur réalisé parvient à suivre un itinéraire en respectant les règles de sécurité de base. Cependant, des améliorations peuvent être apportées, comme l'amélioration du PID en calculant les coefficients avec la méthode Ziegler-Nichols (on a essayé, mais sans succès) et la gestion des intersections.
+Le contrôleur réalisé parvient à suivre un itinéraire en respectant les règles de sécurité de base. Cependant, des améliorations peuvent être apportées, comme l'optimisation du PID en calculant les coefficients avec la méthode Ziegler-Nichols (nous avons essayé, mais sans succès) et la gestion des intersections.
 
 \end{document}
