@@ -3,7 +3,8 @@ ASSET_DIR_PATH="\"$(shell pwd)/assets\""
 CC?=gcc
 CFLAGS=-Wall `pkg-config --cflags sdl2` -I `heptc -where`/c \
 	-D ASSET_DIR_PATH=$(ASSET_DIR_PATH) -D YEAR=$(ANNEE) \
-	-D VERSION=$(VERSION) -g -fsanitize=undefined
+	-D VERSION=$(VERSION) -g -fsanitize=undefined \
+	-Wno-error=implicit-function-declaration
 LDFLAGS=`pkg-config --libs sdl2` -lm -fsanitize=undefined
 HEPTC?=heptc
 
@@ -69,5 +70,12 @@ src/control.epci: src/globals.epci src/utilities.epci
 src/city.epci: src/globals.epci src/utilities.epci src/vehicle.epci src/map.epci
 src/map.epci: src/map.epi src/globals.epci
 src/challenge.epci: src/globals.epci src/vehicle.epci src/city.epci src/map.epci
+
+src/challenge.c: src/globals.epci src/vehicle.epci src/city.epci src/map.epci
+src/city.c: src/globals.epci src/utilities.epci src/vehicle.epci src/map.epci
+src/vehicle.c: src/globals.epci src/utilities.epci src/control.epci
+src/control.c: src/globals.epci src/utilities.epci
+src/utilities.c: src/globals.epci
+
 src/main.o src/map.o: src/globals.h src/globals_types.h
 src/simulation_loop.o: src/globals.h src/globals_types.h src/challenge.h

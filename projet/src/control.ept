@@ -1,9 +1,177 @@
 open Globals
+open Utilities
+open Trace
+open Mathext
 
-
-node controller(sens : sensors; iti : itielts)
-       returns (rspeed : wheels; arriving : bool)
+(* Paramètres de réglage PID *)
+const cKp : float = 1.12    (* Gain proportionnel *)
+const cKi : float = 0.5     (* Gain intégral *)
+const cKd : float = 0.3     (* Gain dérivé *)
+const cooldown : int = 60   (* cycles de stabilisation après rotation *)
+(* Calcul de la vitesse *)
+fun speed_calc(param : float) returns (speed : float)
 let
-  rspeed = { left = 0.0; right = 0.0 };
-  arriving = false;
+  speed = param /. ((pi *. cD) /. 360.0);
+tel
+
+(* Contrôleur PID pour le suivi de ligne
+   Calcule la correction nécessaire basée sur l'écart détecté par le capteur
+   de couleur. L'erreur est dérivée du ratio rouge/vert sur fond bleu. *)
+node pid_controller(c : color) returns (control : float)
+var error, integral, derivative : float; en : bool;
+let
+  error = if c.blue = 255 then float(c.red - c.green) /. float(c.blue)
+          else 0.0;
+  en = compare_colors(c, blue) = 1.0;
+  integral = integrator_en(error, timestep, 0.0, en);
+  derivative = derivative(error, timestep);
+  control = cKp *. error +. cKi *. integral +. cKd *. derivative;
+tel
+
+(* Calcul de la vitesse de correction PID *)
+node pid_speed(c : color) returns (speed : float)
+let
+  speed = (cB /. 2.0) *. pid_controller(c);
+tel
+
+(* Contrôleur de vitesse avec correction PID
+   Applique une correction différentielle aux roues pour suivre la ligne.
+   Désactive le PID si sur checkpoint/feu tricolore ou en attente de réacquisition de la ligne. *)
+node speed_controller(c : color; param : float; in_cooldown : bool) returns (rspeed : wheels)
+var pid, vR_lin, vL_lin, wR, wL : float;
+    off_road : bool; use_pid : bool;
+let
+  off_road = c.blue = 0 and (c.red = 255 or c.green = 255);
+  
+  (* PID désactivé si : hors route, pas de bleu, ou en période de stabilisation post-rotation *)
+  use_pid = off_road or in_cooldown ;
+  pid = merge use_pid 
+        (0.0) 
+        ((pid_speed(c)) when false(use_pid));
+
+  vR_lin = param +. pid;
+  vL_lin = param -. pid;
+  wR = speed_calc(vR_lin -. 0.000001);
+  wL = speed_calc(vL_lin -. 0.000001);
+
+  rspeed = { left  = bound(wL, cMAXWHEEL);
+             right = bound(wR, cMAXWHEEL)};
+tel
+
+(* Contrôleur de rotation sur place
+   Effectue une rotation avec décélération progressive en approche de l'angle cible. *)
+node turn_controller(target_angle : float; go_value : float) returns (rspeed : wheels; arrived : bool)
+var vitesse_rotation, angle_effectue, vR_lin, vL_lin, vitesse_max, angle_restant, ratio: float; 
+    last angle_accumule : float = 0.0;
+let
+  angle_restant = abs(target_angle) -. abs(last angle_accumule);
+  (* Décélération progressive par paliers en fonction de l'angle restant *)
+  ratio = if angle_restant >. 20.0 then 1.0
+          else if angle_restant >. 5.0 then 0.6
+          else if angle_restant >. 2.0 then 0.3
+          else 0.2;
+  
+  vitesse_max = if go_value >=. (cMAXSPEED /. 2.0) then speed_calc(cMAXSPEED)
+                else speed_calc(go_value *. 2.0);
+  
+  vitesse_rotation = vitesse_max *. ratio;
+  
+  (* Rotation sur place : une roue tourne, l'autre est arrêtée *)
+  rspeed = if target_angle <. 0.0 then { left = vitesse_rotation; right = 0.0 }
+            else { left = 0.0; right = vitesse_rotation };
+
+  (* Calcul de l'angle effectué pendant ce lapse de temps *)
+  vR_lin = rspeed.right *. ((pi *. cD) /. 360.0);
+  vL_lin = rspeed.left *. ((pi *. cD) /. 360.0);
+  angle_effectue = (vR_lin -. vL_lin) *. (180.0 /. (pi *. cB)) *. timestep;
+  
+  angle_accumule = last angle_accumule +. angle_effectue;
+  arrived = abs(angle_accumule) >=. abs(target_angle);
+tel
+
+(* Contrôleur de feu rouge
+   Détermine si le véhicule doit s'arrêter au feu.
+   Arrêt uniquement si la route est rouge et le feu est rouge/orange. *)
+node red_light_controller(c_road : color; c_front : color) returns (stop : bool)
+var road_red, lt_red : bool;
+let 
+  lt_red = decode_color(c_front) = Red or decode_color(c_front) = Amber;
+  road_red = compare_colors(c_road, red) = 1.0;
+  stop = road_red and lt_red;
+tel
+
+(* Contrôleur d'obstacle : arrêt si distance < 60 unités *)
+fun obstacle_controller(s_sonar : int) returns (stop : bool)
+let
+  stop = s_sonar < 60;
+tel
+
+(* Gestionnaire de période de stabilisation post-rotation
+   Désactive le PID pendant N cycles après une rotation pour éviter
+   les corrections brutales dues au changement de route. *)
+node post_turn_stabilizer(just_turned : bool) returns (in_cooldown : bool)
+var last cooldown_counter : int = 0;
+let
+  cooldown_counter = if just_turned then cooldown
+                     else if last cooldown_counter > 0 then last cooldown_counter - 1
+                     else 0;
+  
+  in_cooldown = cooldown_counter > 0;
+tel
+
+(* Contrôleur principal du véhicule
+   Automate gérant l'exécution de l'itinéraire :
+   - Running : suivi de ligne avec contrôle de vitesse
+   - Turning : rotation sur place
+   - Stopped : arrêt final
+   
+   L'avancement dans l'itinéraire se fait :
+   - Pour Go : détection d'un waypoint (transition rouge->vert)
+   - Pour Turn : fin de rotation (angle cible atteint) *)
+node controller(sens : sensors; iti : itielts) returns (rspeed : wheels; arriving : bool)
+var last idx : int = 0; 
+    cur_iti : itielt; 
+    last road_green : bool = false;
+    last end_rota : bool = false;
+    last go_value : float = 0.0;
+    on_blue, is_green, just_turned, in_cooldown : bool;
+let
+  cur_iti = iti.[last idx] default { act = Stop; param = 0.0 };
+  on_blue = sens.s_road.blue = 255;
+  is_green = compare_colors(sens.s_road, green) = 1.0;
+  road_green = is_green;
+  
+  (* Détection du passage Turning → Running (fin de rotation) *)
+  just_turned = end_rota and not (last end_rota);
+  
+  (* Gestion de la période de stabilisation après rotation *)
+  in_cooldown = post_turn_stabilizer(just_turned);
+
+  automaton
+    state Running
+      do
+        go_value = cur_iti.param;
+        rspeed = if red_light_controller(sens.s_road, sens.s_front) or obstacle_controller(sens.s_sonar) then idlew 
+                 else speed_controller(sens.s_road, cur_iti.param, in_cooldown);
+        arriving = false;
+      unless cur_iti.act = Turn then Turning | cur_iti.act = Stop then Stopped
+    
+    state Turning
+      var next_iti : itielt;
+      do 
+        next_iti = iti.[last idx + 1] default { act = Stop; param = 0.0 };
+        (rspeed, end_rota) = turn_controller(cur_iti.param, min_float(go_value, next_iti.param));
+        arriving = false;
+      unless cur_iti.act = Go then Running | cur_iti.act = Stop then Stopped
+    
+    state Stopped
+      do 
+        rspeed = idlew; 
+        arriving = true;
+  end;
+
+  (* Avancement dans l'itinéraire *)
+  idx = if cur_iti.act = Go and is_green and (road_green and not (last road_green)) then last idx + 1
+        else if cur_iti.act = Turn and end_rota then last idx + 1
+        else last idx;
 tel

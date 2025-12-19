@@ -1,0 +1,96 @@
+\documentclass[10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage[margin=1in]{geometry}
+
+\begin{document}
+
+\centering
+
+\textbf{\Large Rapport de Projet : Véhicule Autonome (Heptagon)} \\
+\vspace*{0.5cm}
+Rédigé par : Guillaume Xue (22101031) \& David Yu (22110478) \\
+
+\flushleft
+
+\section{Introduction}
+Ce projet a pour but de concevoir un contrôleur de véhicule simulé dans une ville en langage Heptagon.
+L'objectif est de suivre un itinéraire donné (iti : itielts) sur une ligne, et de manière contrôlée effectuer des virages, 
+respecter les règles de sécurité (feux tricolores, obstacles) et ne pas faire de sortie de route.
+
+\section{Architecture Générale}
+Le nœud principal \textbf{contrôleur}, est un automate avec trois états : \\
+\begin{itemize}
+    \item \textbf{Running :} Suivi de ligne, gestion de la vitesse, détection des obstacles et feux tricolores.
+    \item \textbf{Turning :} Gestion des virages à gauche et à droite.
+    \item \textbf{Stop :} Fin du parcours.
+\end{itemize}
+
+Chaque état est implémenté dans un sous-nœud. \\
+
+\section{PID}
+Pour que la voiture reste sur la ligne, nous avons implémenté un contrôleur PID dans le nœud \textbf{pid\_controller} qui 
+a pour entrée la couleur détectée par le capteur avant et avec les caractéristiques suivantes : \\
+\begin{itemize}
+    \item L'erreur est calculée par le contraste colorimétrique : \\
+        \begin{equation}
+            error = \frac{red - green}{blue}
+        \end{equation}
+        Puisque la sortie de route se repose sur la couleur cyan(red = 0; green = 255; blue = 255) et magenta
+        (red = 255; green = 0; blue = 255), les couleurs (paramètre RGB) qui influencent sont le rouge et le vert, 
+        et pour avoir le taux d'erreur on le divise par 255 (paramètre bleu).
+    \item L'intégrale est calculée avec le nœud \textbf{integrator\_en} (utilities.ept), car quand la voiture reste sur la ligne bleue, l'intégrale n'a pas besoin d'être calculée. \\
+    \item La dérivée est calculée avec le nœud \textbf{derivative} (utilities.ept). \\
+    \item Le choix des coefficients Kp, Ki et Kd a été déterminé après un certain nombre de tests manuellement. \\
+\end{itemize}
+
+\section{Gestion de la Vitesse}
+La vitesse de la voiture est contrôlée dans le nœud \textbf{speed\_controller} qui a pour entrée la couleur de la ligne, 
+la vitesse de la voiture demandée et un booléen cooldown pour indiquer que la voiture s'est stabilisée après une rotation, 
+avant de recommencer à calculer le PID. Le calcul de la vitesse de la voiture est effectué de la manière suivante : \\
+\begin{itemize}
+    \item On veut déterminer si l'on veut ou non effectuer de correction de trajectoire en fonction de la condition suivante : \\
+    \begin{itemize}
+        \item Si on est sur la ligne et le cooldown est actif, on ne fait pas de correction.
+        \item Sinon, on effectue une correction de la vitesse des roues gauche et droite.
+    \end{itemize}
+    \vspace*{0.3cm}
+    \begin{equation}
+        left = param - pid
+    \end{equation}
+    \begin{equation}
+        right = param + pid
+    \end{equation}
+    \vspace*{0.3cm}
+    Où \textbf{param} est la vitesse demandée, et \textbf{pid} est la sortie du contrôleur PID.
+    \item Il y a des ajustements de la vitesse en fonction de la taille des roues.
+    \item La limitation de vitesse est appliquée.
+\end{itemize}
+
+
+\section{Gestion des Rotations}
+La gestion des rotations est effectuée dans le nœud \textbf{turn\_controller}, en argument on a l'angle 
+souhaité et la vitesse de rotation déterminée en fonction du minimum entre la vitesse précédente et la vitesse suivante.
+On a un système de décélération de rotation en fonction de l'angle restant à tourner.
+Pour déterminer la fin de la rotation, on accumule l'angle tourné en fonction de la taille des roues à chaque pas de temps, et on compare avec l'angle souhaité.
+
+\section{Gestion des Obstacles et Feux Tricolores}
+La gestion des obstacles est effectuée dans le nœud \textbf{obstacle\_controller}.
+On détecte les obstacles en fonction de la distance mesurée par le capteur avant.
+Si la distance est inférieure à un seuil, on arrête la voiture. \\
+Pour la gestion des feux tricolores on a le nœud \textbf{traffic\_light\_controller}.
+On détecte la couleur du feu avec le capteur avant pour déterminer son état : \\
+\begin{itemize}
+    \item Si le feu est rouge ou orange, on arrête la voiture.
+    \item Si le feu est vert, on continue la route normalement.
+\end{itemize}
+En combinant ces deux nœuds, on peut déterminer si la voiture doit s'arrêter ou continuer sa route.
+
+\section{Problèmes Rencontrés}
+Sur la carte \textbf{05.map}, aux intersections de carrefours, nous avons des dépassements de vitesse dus au fait que notre voiture à courte période de temps est allée sur une autre voie si elle n'est pas au centre de la route (même d'un pixel).
+Sur le reste des cartes, le contrôleur fonctionne correctement.
+
+\section{Conclusion}
+Le contrôleur réalisé parvient à suivre un itinéraire en respectant les règles de sécurité de base. Cependant, des améliorations peuvent être apportées, comme l'amélioration du PID en calculant les coefficients avec la méthode Ziegler-Nichols (on a essayé, mais sans succès) et la gestion des intersections.
+
+\end{document}

@@ -1,0 +1,15 @@
+*.epo
+*.epci
+*.log
+*.mls
+
+*.o
+*.c
+*.h
+
+*.aux
+*.out
+
+.gitignore
+
+scontest
