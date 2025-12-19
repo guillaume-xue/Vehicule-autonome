@@ -4,8 +4,6 @@
 *.mls
 
 *.o
-*.c
-*.h
 
 *.aux
 *.out

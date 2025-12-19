@@ -7,7 +7,7 @@ open Mathext
 const cKp : float = 1.12    (* Gain proportionnel *)
 const cKi : float = 0.5     (* Gain intégral *)
 const cKd : float = 0.3     (* Gain dérivé *)
-const cooldown : int = 60   (* cycles de stabilisation après rotation *)
+const cooldown : int = 50   (* cycles de stabilisation après rotation *)
 (* Calcul de la vitesse *)
 fun speed_calc(param : float) returns (speed : float)
 let
